@@ -1,0 +1,59 @@
+.container{
+    width: 500px;
+    height: 400px;
+    border: solid black;
+    border-radius: 12px;
+}
+.container h1{
+    font-size: 36px;
+    text-align: center;
+}
+
+.container .input-box{
+    display: flex;
+    justify-content: space-between;
+    width: 90%;
+    margin-top: 10px;
+    padding-bottom: 3px;
+    gap: 20px;
+    background: transparent;
+    margin-left: 22px;
+}
+.container .inputBox{
+    width: 90%;
+    height: 40px;
+    margin: 10px 22px;
+    border-radius: 8px;
+}
+.inputBox input{
+    width: 90%;
+    height: 40px;
+    border-radius: 8px;
+    padding-left: 2%;
+    font-size: 16px;
+}
+.container .inputbox{
+    position: relative;
+    margin: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+.inputbox input{
+    width: 90%;
+    border-radius: 8px;
+    padding-left: 2%;
+    font-size: 16px;
+    height: 40px;
+}
+.container .acceptpolicy{
+    position: relative;
+    margin-left: 22px;
+    margin-bottom: 5px;
+}
+.container .button{
+    cursor: pointer;
+    width: 90%;
+    position: absolute;
+    font-size: 20px;
+}
