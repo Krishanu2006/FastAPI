@@ -1,0 +1,72 @@
+.wrapper{
+    width: 400px;
+    height: 370px;
+    border: solid black;
+    border-radius: 12px;
+}
+.wrapper h1{
+    font-size: 36px;
+    text-align: center;
+}
+.wrapper .input-box{
+    position: relative;
+    width: 100%;
+    margin: 22px;
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 3px;
+}
+.input-box input{
+    width: 90%;
+    height: 40px;
+    background: transparent;
+    font-size: 16px;
+    margin-top: 5px;
+    padding:0 12px;
+    border-radius: 8px;
+}
+.wrapper .remember-forgot{
+    display: flex;
+    justify-content: space-between;
+    font-size: 14.5px;
+    margin: -15px 0 15px;
+    margin-top: 10px;
+    margin-left: 22px;
+    margin-right: 22px;
+}
+.remember-forgot label input{
+    margin-right: 4px;
+}
+.remember-forgot a{
+    text-decoration: none;
+    color: black;
+}
+.remember-forgot a:hover{
+    text-decoration: underline;
+}
+.wrapper button{
+    width: 90%;
+    height: 45px;
+    background: rgb(100, 100, 249);
+    outline: none;
+    cursor: pointer;
+    font-size: 16px;
+    margin-left: 22px;
+}
+.wrapper .register-link{
+    display: flex;
+    justify-content: space-between;
+    font-size: 14.5px ;
+    margin-top: 20px;
+    margin-left: 22px;
+    margin-right: 22px;
+}
+.register-link a{
+    text-decoration: none;
+    font-weight: 600;
+    color: black;
+}
+.register-link a:hover{
+    text-decoration: underline;
+}
