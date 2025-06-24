@@ -38,16 +38,13 @@ def format_time(dt: datetime) -> str:
 def get_nifty_data(
     date: str = Query(..., description="Date in YYYY-MM-DD format"),
     from_time: str = Query(..., description="Start time in HH:MM:SS"),
-    to_time: str = Query(..., description="End time in HH:MM:SS"),
-    interval: str = Query("1sec", description="Interval: 1sec, 30sec, 1min")
+    interval: str = Query("1min", description="Interval: 1sec, 30sec, 1min")
 ):
-    # Validate input
+    # Parse from_time
     try:
-        from_dt = parse_time_str(from_time)
-        to_dt = parse_time_str(to_time)
-        assert from_dt <= to_dt
+        from_dt = datetime.strptime(from_time, "%H:%M:%S")
     except:
-        raise HTTPException(status_code=400, detail="Invalid from_time/to_time")
+        raise HTTPException(status_code=400, detail="Invalid from_time format")
 
     interval_map = {
         "1sec": timedelta(seconds=1),
@@ -56,42 +53,34 @@ def get_nifty_data(
     }
 
     if interval not in interval_map:
-        raise HTTPException(status_code=400, detail="Interval must be 1sec, 30sec, or 1min")
+        raise HTTPException(status_code=400, detail="Invalid interval. Use 1sec, 30sec, or 1min")
 
     interval_delta = interval_map[interval]
+    to_dt = from_dt + interval_delta
 
-    # Fetch document for date
+    # Fetch document for given date
     doc = collection.find_one({"date": date}, {"_id": 0, "seconds_data": 1})
     if not doc:
-        raise HTTPException(status_code=404, detail="Date not found in database")
+        raise HTTPException(status_code=404, detail="Date not found")
 
-    all_data = doc["seconds_data"]
+    data = doc["seconds_data"]
 
-    # Filter by time range
+    # Filter + group
     filtered = []
-    for point in all_data:
+    for point in data:
         try:
-            point_time = parse_time_str(point["time"])
-            if from_dt <= point_time <= to_dt:
-                filtered.append({"time": point["time"], "NIFTY": point["NIFTY"]})
+            pt_time = datetime.strptime(point["time"], "%H:%M:%S")
+            if from_dt <= pt_time < to_dt:
+                filtered.append(point)
         except:
             continue
 
-    # Group by interval
-    grouped = []
-    current = from_dt
-    while current <= to_dt:
-        next_time = current + interval_delta
-        bucket = [
-            p for p in filtered
-            if current.strftime("%H:%M:%S") <= p["time"] < next_time.strftime("%H:%M:%S")
-        ]
-        if bucket:
-            avg_nifty = sum(p["NIFTY"] for p in bucket) / len(bucket)
-            grouped.append({
-                "time": current.strftime("%H:%M:%S"),
-                "NIFTY": round(avg_nifty, 2)
-            })
-        current = next_time
+    if not filtered:
+        return []
 
-    return grouped
+    avg_nifty = sum(p["NIFTY"] for p in filtered) / len(filtered)
+    return [{
+        "time": from_dt.strftime("%H:%M:%S"),
+        "NIFTY": round(avg_nifty, 2)
+    }]
+
