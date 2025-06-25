@@ -1,28 +1,31 @@
-from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from passlib.hash import bcrypt
 from database import USER
-from datetime import datetime
-from sqlalchemy.exc import IntegrityError
-
-
+from sqlalchemy import text
 
 def login_user(email_or_username: str, password: str, db: Session):
-    user = db.query(USER).filter(USER.c.email == email_or_username).first()
+    query = USER.select().where(
+        (USER.c.email == email_or_username) | (USER.c.username == email_or_username)
+    )
+    result = db.execute(query).mappings().fetchone()
 
-    if not user:
+    if not result:
         return None, "User not found"
-    if user["active"] == "inactive":
-        return None, "User is inactive"
-    if user["active"] == "deleted":
-        return None, "User is deleted"
-    if not bcrypt.verify(password, user["password"]):
+
+    # If active is integer 1=active, else inactive
+    if result["active"] != 1:
+        return None, "User is not active"
+
+    if not bcrypt.verify(password, result["password"]):
         return None, "Invalid password"
 
-    return user["slno"], "Login successful"
+    return result["slno"], "Login successful"
+
 
 def get_user(user_id: int, db: Session):
-    user = db.query(USER).filter(USER.c.slno == user_id).first()
+    query = USER.select().where(USER.c.slno == user_id)
+    user = db.execute(query).mappings().fetchone()
+
     if user and user["active"] == 1:
         return {
             "id": user["slno"],
@@ -32,88 +35,44 @@ def get_user(user_id: int, db: Session):
             "thumb": user["thumb"],
             "about": user["about"]
         }
+
     return None
 
+def register_user(user, db: Session):
+    # Check if email already exists
+    existing_email = db.execute(
+        text("SELECT 1 FROM users WHERE email = :email"),
+        {"email": user.email}
+    ).fetchone()
 
+    # Check if username already exists
+    existing_username = db.execute(
+        text("SELECT 1 FROM users WHERE username = :username"),
+        {"username": user.username}
+    ).fetchone()
 
-def register_user(user, db):
-    print("Registering user:", user.dict()) 
-    now = datetime.utcnow()
-    insert_stmt = USER.insert().values(
-        username=user.username,
-        password=user.password,
-        email=user.email,
-        fname=user.fname,
-        lname=user.lname,
-        registration_date=now,
-        last_login=now,  # Use now instead of None
-        active='active'
-    )
+    if existing_email and existing_username:
+        return False, "Both email and username already exist"
+    elif existing_email:
+        return False, "Email already exists"
+    elif existing_username:
+        return False, "Username already exists"
 
-    try:
-        db.execute(insert_stmt)
-        db.commit()
-        return True, "User registered successfully"
-    except IntegrityError:
-        db.rollback()
-        return False, "Username or email already exists"
-=======
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from passlib.hash import bcrypt
-from database import USER
-from datetime import datetime
-from sqlalchemy.exc import IntegrityError
+    hashed_password = bcrypt.hash(user.password)
 
-
-
-def login_user(email_or_username: str, password: str, db: Session):
-    user = db.query(USER).filter(USER.c.email == email_or_username).first()
-
-    if not user:
-        return None, "User not found"
-    if user["active"] == "inactive":
-        return None, "User is inactive"
-    if user["active"] == "deleted":
-        return None, "User is deleted"
-    if not bcrypt.verify(password, user["password"]):
-        return None, "Invalid password"
-
-    return user["slno"], "Login successful"
-
-def get_user(user_id: int, db: Session):
-    user = db.query(USER).filter(USER.c.slno == user_id).first()
-    if user and user["active"] == 1:
-        return {
-            "id": user["slno"],
-            "fname": user["fname"],
-            "lname": user["lname"],
-            "email": user["email"],
-            "thumb": user["thumb"],
-            "about": user["about"]
+    db.execute(
+        text("""
+            INSERT INTO users (fname, lname, email, password, username)
+            VALUES (:fname, :lname, :email, :password, :username)
+        """),
+        {
+            "fname": user.fname,
+            "lname": user.lname,
+            "email": user.email,
+            "password": hashed_password,
+            "username": user.username
         }
-    return None
-
-
-
-def register_user(user, db):
-    now = datetime.utcnow()
-    insert_stmt = USER.insert().values(
-        username=user.username,
-        password=user.password,
-        email=user.email,
-        fname=user.fname,
-        lname=user.lname,
-        registration_date=now,
-        last_login=now,  # Use now instead of None
-        active='active'
     )
+    db.commit()
 
-    try:
-        db.execute(insert_stmt)
-        db.commit()
-        return True, "User registered successfully"
-    except IntegrityError:
-        db.rollback()
-        return False, "Username or email already exists"
->>>>>>> 114b374ab6ffd19a1736774eaa4a610b4625ceb2
+    return True, "User registered successfully"
