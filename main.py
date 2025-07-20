@@ -1,7 +1,9 @@
 from fastapi import FastAPI, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pymongo import MongoClient
 import numpy as np
+from db import collection
+from pymongo import MongoClient
+from indicators import sma
 
 app = FastAPI()
 
@@ -90,3 +92,4 @@ def get_nifty_candles(
         for i in range(len(open_time))
     ]
     return ohlc
+app.include_router(sma.router)
