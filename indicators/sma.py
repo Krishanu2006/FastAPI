@@ -28,4 +28,7 @@ def get_sma(date: str = Query(...), interval: str = Query(...), window: int = Qu
         raise HTTPException(status_code=400, detail="Not enough data for SMA")
 
     sma = np.convolve(prices, np.ones(window)/window, mode='valid')
-    return [{"time": times[i+window-1], "SMA": float(s)} for i, s in enumerate(sma)]
+    result = [{"time": times[i+window-1], "value": float(s)} for i, s in enumerate(sma)]
+    
+    print("Returning", len(result), "SMA points")
+    return result
