@@ -17,10 +17,10 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ec2-user
           key: ${{ secrets.EC2_KEY }}
-          source: "."
+          source: "./"
           target: "/home/ec2-user/app"
 
-      - name: Restart app on EC2
+      - name: Install dependencies & restart FastAPI
         uses: appleboy/ssh-action@master
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -28,4 +28,8 @@ jobs:
           key: ${{ secrets.EC2_KEY }}
           script: |
             cd /home/ec2-user/app
-            pm2 restart all || pm2 start app.js
+            python3 -m venv venv
+            source venv/bin/activate
+            pip install --upgrade pip
+            pip install -r requirements.txt
+            pm2 restart fastapi || pm2 start "uvicorn main:app --host 0.0.0.0 --port 8000" --name fastapi
