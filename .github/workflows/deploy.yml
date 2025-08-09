@@ -1,0 +1,30 @@
+name: Deploy to AWS EC2
+
+on:
+  push:
+    branches:
+      - main   # Change if your default branch is different
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Deploy to EC2 via SSH
+      uses: appleboy/ssh-action@v1.0.3
+      with:
+        host: ${{ secrets.EC2_HOST }}
+        username: ${{ secrets.EC2_USER }}
+        key: ${{ secrets.EC2_KEY }}
+        script: |
+          cd /home/ec2-user/REPO_NAME
+          git pull origin main
+          # If Node.js project
+          npm install
+          pm2 restart app_name || pm2 start npm --name app_name -- start
+          # If Python/FastAPI project
+          # pip install -r requirements.txt
+          # sudo systemctl restart myapp.service
