@@ -5,3 +5,4 @@ db = client["Nifty"]
 
 collection = db["NIFTY"]
 # Test deploy 2025-08-10
+
