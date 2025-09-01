@@ -1,28 +1,37 @@
-name: Deploy FastAPI to EC2
+name: Deploy Backend to EC2
 
 on:
   push:
-    branches:
-      - main
+    branches: ["main"]   # change branch name if different
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v3
-
-      - name: Deploy on EC2
+      - name: Deploy FastAPI Backend
         uses: appleboy/ssh-action@v0.1.7
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          passphrase: ${{ secrets.EC2_PASSPHRASE }}
+          key: ${{ secrets.EC2_KEY }}
+          passphrase: ${{ secrets.EC2_SSH_PASSPHRASE }}
           script: |
-            cd ~/FastAPI
-            git pull origin main
-            source venv/bin/activate || python3 -m venv venv && source venv/bin/activate
-            pip install -r requirements.txt
-            sudo systemctl restart fastapi
+            echo "✅ Connected to EC2 for backend deployment"
+            cd /var/www/html/backend || exit 1
+
+            # Clean old clone if exists
+            rm -rf temp-backend
+
+            # Clone fresh code
+            git clone https://${{ secrets.GIT_TOKEN }}@github.com/Krishanu2006/Backend.git temp-backend
+
+            # Copy new code
+            cp -r ./temp-backend/* .
+
+            # Install backend dependencies
+            pip3 install -r requirements.txt
+
+            # Start/restart backend with pm2
+            pm2 start "uvicorn main:app --host 0.0.0.0 --port 8000" --name backend || pm2 restart backend
+            pm2 save
