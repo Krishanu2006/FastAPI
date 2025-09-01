@@ -2,7 +2,7 @@ name: Deploy Backend to EC2
 
 on:
   push:
-    branches: ["main"]   # change branch name if different
+    branches: ["main"]  # change if your default branch is different
 
 jobs:
   deploy:
@@ -15,22 +15,27 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
+          # Remove passphrase line if your key has none
           passphrase: ${{ secrets.EC2_PASSPHRASE }}
           script: |
             echo "✅ Connected to EC2 for backend deployment"
+
+            # Create backend folder if missing
+            mkdir -p /var/www/html/backend
             cd /var/www/html/backend || exit 1
 
-            # Clean old clone if exists
+            # Remove old temp folder if it exists
             rm -rf temp-backend
 
             # Clone fresh code
             git clone https://$GIT_TOKEN@github.com/Krishanu2006/FastAPI.git temp-backend
 
+            # Copy code to backend folder
             cp -r ./temp-backend/* .
 
             # Install backend dependencies
             pip3 install -r requirements.txt
 
-            # Start/restart backend with pm2
+            # Start/restart backend with PM2
             pm2 start "uvicorn main:app --host 0.0.0.0 --port 8000" --name backend || pm2 restart backend
             pm2 save
