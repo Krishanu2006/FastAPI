@@ -24,7 +24,7 @@ jobs:
             rm -rf temp-backend
 
             # Clone fresh code
-            git clone https://${{ secrets.GIT_TOKEN }}@github.com/Krishanu2006/Backend.git temp-backend
+            git clone https://${{ secrets.GIT_TOKEN }}@github.com/Krishanu2006/FastAPI.git temp-backend
 
             # Copy new code
             cp -r ./temp-backend/* .
