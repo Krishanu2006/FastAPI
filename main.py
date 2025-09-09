@@ -9,7 +9,7 @@ from pymongo import MongoClient
 from database import SessionLocal
 from schemas import RegisterModel, LoginModel
 from crud import login_user, get_user, register_user
-from indicators import sma, ema, bb, rsi
+from indicators import sma, ema, bb, rsi,macd
 
 # ===================== APP INIT =====================
 app = FastAPI()
@@ -132,3 +132,4 @@ app.include_router(sma.router)
 app.include_router(ema.router)
 app.include_router(bb.router)
 app.include_router(rsi.router)
+app.include_router(macd.router)
