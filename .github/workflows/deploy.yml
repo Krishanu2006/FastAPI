@@ -15,8 +15,9 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
-          # Remove passphrase line if your key has none
+          # Remove this line if your private key has no passphrase
           passphrase: ${{ secrets.EC2_PASSPHRASE }}
+          envs: GIT_TOKEN
           script: |
             echo "✅ Connected to EC2 for backend deployment"
 
@@ -27,15 +28,23 @@ jobs:
             # Remove old temp folder if it exists
             rm -rf temp-backend
 
-            # Clone fresh code
+            # Clone fresh code from GitHub
             git clone https://$GIT_TOKEN@github.com/Krishanu2006/FastAPI.git temp-backend
 
             # Copy code to backend folder
             cp -r ./temp-backend/* .
 
-            # Install backend dependencies
+            # Install dependencies
             pip3 install -r requirements.txt
 
-            # Start/restart backend with PM2
-            pm2 start "uvicorn main:app --host 0.0.0.0 --port 8000" --name backend || pm2 restart backend
+            # Check if backend already exists in PM2
+            if pm2 describe backend > /dev/null; then
+              echo "♻️ Restarting existing PM2 process: backend"
+              pm2 restart backend
+            else
+              echo "🚀 Starting new PM2 process: backend"
+              pm2 start "uvicorn main:app --host 0.0.0.0 --port 8000" --name backend
+            fi
+
+            # Save PM2 process list so it survives reboot
             pm2 save

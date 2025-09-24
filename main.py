@@ -4,19 +4,34 @@ from sqlalchemy.orm import Session
 import logging, traceback
 import numpy as np
 from pymongo import MongoClient
-
+import os
+from dotenv import load_dotenv
+import socket
 # Local imports
 from database import SessionLocal
 from schemas import RegisterModel, LoginModel
 from crud import login_user, get_user, register_user
 from indicators import sma, ema, bb, rsi,macd
+import nifty
 
 # ===================== APP INIT =====================
+local_ip = socket.gethostbyname(socket.gethostname())
+
+if local_ip.startswith("127.") or local_ip.startswith("192.168."):
+    load_dotenv(".env.development")
+else:
+    load_dotenv(".env.production")
+
+# ------------------ FASTAPI APP ------------------
 app = FastAPI()
+
+# CORS
+allow_origins = os.getenv("ALLOW_ORIGINS", "")
+allow_origins_list = [origin.strip() for origin in allow_origins.split(",") if origin.strip()]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://3.107.198.42:3000"],  # React dev server origin
+    allow_origins=allow_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -133,3 +148,6 @@ app.include_router(ema.router)
 app.include_router(bb.router)
 app.include_router(rsi.router)
 app.include_router(macd.router)
+ 
+# ===================== Routers (Nifty) =====================
+app.include_router(nifty.router)
