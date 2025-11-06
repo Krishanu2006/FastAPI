@@ -1,34 +1,29 @@
-from fastapi import FastAPI, Depends, Query, HTTPException
+from fastapi import FastAPI, Depends, Query, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.sessions import SessionMiddleware
 from sqlalchemy.orm import Session
 import logging, traceback
 import numpy as np
 from pymongo import MongoClient
 import os
 from dotenv import load_dotenv
-import socket
+
 # Local imports
 from database import SessionLocal
 from schemas import RegisterModel, LoginModel
 from crud import login_user, get_user, register_user
-from indicators import sma, ema, bb, rsi,macd
+from indicators import sma, ema, bb, rsi, macd
 import nifty
 
-# ===================== APP INIT =====================
-local_ip = socket.gethostbyname(socket.gethostname())
-
-if local_ip.startswith("127.") or local_ip.startswith("192.168."):
-    load_dotenv(".env.development")
-else:
-    load_dotenv(".env.production")
-
-# ------------------ FASTAPI APP ------------------
+load_dotenv(".env")
 app = FastAPI()
 
-# CORS
+# ✅ Enable Sessions (only once!)
+app.add_middleware(SessionMiddleware, secret_key="dkrishanu2006")
 allow_origins = os.getenv("ALLOW_ORIGINS", "")
 allow_origins_list = [origin.strip() for origin in allow_origins.split(",") if origin.strip()]
 
+# ✅ Fix CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins_list,
@@ -37,117 +32,46 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ===================== SQLAlchemy DB (Users) =====================
 def get_db():
     db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+    try: yield db
+    finally: db.close()
 
 @app.post("/register")
 def register(user: RegisterModel, db: Session = Depends(get_db)):
-    try:
-        success, message = register_user(user, db)
-        return {"status": 1 if success else 0, "message": message}
-    except Exception:
-        logging.error(traceback.format_exc())
-        return {"status": 0, "message": "Internal server error"}
+    success, message = register_user(user, db)
+    return {"status": 1 if success else 0, "message": message}
 
 @app.post("/login")
-def login(data: LoginModel, db: Session = Depends(get_db)):
-    try:
-        user_id, msg = login_user(data.username_or_email, data.password, db)
-        if user_id:
-            user_data = get_user(user_id, db)
-            return {"status": 1, "user": user_data}
-        return {"status": 0, "message": msg}
-    except Exception:
-        logging.error(traceback.format_exc())
-        return {"status": 0, "message": "Internal server error"}
+def login(data: LoginModel, request: Request, db: Session = Depends(get_db)):
+    user_id, msg = login_user(data.username_or_email, data.password, db)
 
-# ===================== MongoDB (NIFTY Data) =====================
-client = MongoClient("mongodb://localhost:27017")
-db_mongo = client["Nifty"]
-collection = db_mongo["NIFTY"]
+    if user_id:
+        user_data = get_user(user_id, db)
+        print("USER DATA:", user_data)  # Debug
 
-interval_map = {
-    "1sec": 1,
-    "30sec": 30,
-    "1min": 60,
-    "5min": 300
-}
+        request.session["user_id"] = user_id
+        request.session["username"] = user_data.get("username", "Unknown")
 
-@app.get("/nifty-range")
-def get_nifty_range(
-    date: str = Query(...),
-    interval: str = Query(...)
-):
-    seconds = interval_map.get(interval)
-    if seconds is None:
-        raise HTTPException(status_code=400, detail="Invalid interval")
+        return {"status": 1, "user": user_data}
 
-    doc = collection.find_one({"date": date})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Date not found")
+    return {"status": 0, "message": msg}
 
-    result = [
-        {"time": item["time"], "NIFTY": item["NIFTY"]}
-        for item in doc["seconds_data"][::seconds]
-    ]
-    return result
 
-@app.get("/nifty-candles")
-def get_nifty_candles(
-    date: str = Query(...),
-    interval: str = Query(...)
-):
-    seconds = interval_map.get(interval)
-    if seconds is None:
-        raise HTTPException(status_code=400, detail="Invalid interval")
+@app.get("/me")
+def get_current_user(request: Request):
+    user = request.session.get("username")
+    return {"logged_in": bool(user), "username": user}
 
-    doc = collection.find_one({"date": date})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Date not found")
+@app.post("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return {"message": "Logged out"}
 
-    data2 = [
-        [item['time'], item['NIFTY']]
-        for item in doc['seconds_data']
-    ]
-
-    trimmed_length = len(data2) - (len(data2) % seconds)
-    data_trimmed = data2[:trimmed_length]
-
-    time_array = [item[0] for item in data_trimmed]
-    nifty_array = np.array([item[1] for item in data_trimmed])
-
-    reshaped = nifty_array.reshape(-1, seconds)
-    reshaped_time = np.array(time_array).reshape(-1, seconds)
-
-    open_time = reshaped_time[:, 0].tolist()
-    opens = reshaped[:, 0]
-    highs = reshaped.max(axis=1)
-    lows = reshaped.min(axis=1)
-    closes = reshaped[:, -1]
-
-    ohlc = [
-        {
-            "time": open_time[i],
-            "open": float(opens[i]),
-            "high": float(highs[i]),
-            "low": float(lows[i]),
-            "close": float(closes[i])
-        }
-        for i in range(len(open_time))
-    ]
-    return ohlc
-
-# ===================== Routers (Indicators) =====================
+# MongoDB Config + Routes below...
 app.include_router(sma.router)
 app.include_router(ema.router)
 app.include_router(bb.router)
 app.include_router(rsi.router)
 app.include_router(macd.router)
- 
-# ===================== Routers (Nifty) =====================
 app.include_router(nifty.router)
