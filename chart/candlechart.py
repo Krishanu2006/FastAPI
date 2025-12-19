@@ -42,15 +42,4 @@ def get_candle_chart(date:str = Query(...),interval:str = Query(...)):
             "close":closing
         })
     return candles
-    # data = [
-    #     {
-    #         "time":item["time"],
-    #         "open":item.get("open"),
-    #         "high":item.get("high"),
-    #         "low":item.get("low"),
-    #         "close":item.get("close")
-    #     }
-    #     for item in doc["seconds_data"][::seconds]
-    #     if all(k in item for k in ["open","high","low","close"])
-    # ]
-    # return data
+    

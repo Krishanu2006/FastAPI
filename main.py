@@ -11,7 +11,7 @@ from schemas import RegisterModel, LoginModel
 from crud import login_user, get_user, register_user
 from chart import linechart,candlechart
 from indicators import sma, ema, bb, rsi, macd
-import nifty
+import nifty,callput
 
 # Load environment variables
 load_dotenv()
@@ -108,3 +108,4 @@ app.include_router(bb.router)
 app.include_router(rsi.router)
 app.include_router(macd.router)
 app.include_router(nifty.router)
+app.include_router(callput.router)
