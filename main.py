@@ -11,7 +11,7 @@ from schemas import RegisterModel, LoginModel
 from crud import login_user, get_user, register_user
 from chart import linechart,candlechart
 from indicators import sma, ema, bb, rsi, macd
-import nifty,callput
+import nifty,callput,payoff_graph
 
 # Load environment variables
 load_dotenv()
@@ -60,12 +60,6 @@ def login(data: LoginModel, request: Request, db: Session = Depends(get_db)):
 
         # 🧩 Save session fields that actually exist
         request.session["user_id"] = user_id
-        request.session["username"] = (
-            user_data.get("username")
-            or user_data.get("fname")
-            or user_data.get("email")
-            or "User"
-        )
 
         return {"status": 1, "user": user_data}
 
@@ -109,3 +103,4 @@ app.include_router(rsi.router)
 app.include_router(macd.router)
 app.include_router(nifty.router)
 app.include_router(callput.router)
+app.include_router(payoff_graph.router)

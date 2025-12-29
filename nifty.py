@@ -25,7 +25,7 @@ def get_nifty():
         conn = get_connection()
         query = """
             SELECT 
-                `Sl. No.` AS sl_no,
+                `slno` AS sl_no,
                 `Company` AS company,
                 `Industry` AS industry,
                 `Market Cap` AS market_cap,
