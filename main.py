@@ -54,36 +54,40 @@ def register(user: RegisterModel, db: Session = Depends(get_db)):
 def login(data: LoginModel, request: Request, db: Session = Depends(get_db)):
     user_id, msg = login_user(data.username_or_email, data.password, db)
 
-    if user_id:
-        user_data = get_user(user_id, db)
-        print("USER DATA:", user_data)  # Debug
+    if not user_id:
+        return {"status": 0, "message": msg}
 
-        # 🧩 Save session fields that actually exist
-        request.session["user_id"] = user_id
+    user_data = get_user(user_id, db)
+    print("USER DATA:", user_data)
+    request.session["user_id"] = user_id
 
-        return {"status": 1, "user": user_data}
-
-    return {"status": 0, "message": msg}
+    return {
+        "status": 1,
+        "user": user_data
+    }
 
 
 # Check-session (used by DropDown.jsx)
 @app.get("/check-session")
-async def check_session(request: Request):
+def check_session(request: Request):
     user_id = request.session.get("user_id")
-    username = request.session.get("username")
-    if user_id and username:
-        return {"loggedIn": True, "user": username}
+    if user_id:
+        return {"loggedIn": True}
     return {"loggedIn": False}
+
 
 
 
 # /me endpoint (used after login)
 @app.get("/me")
-def get_current_user(request: Request):
-    username = request.session.get("username")
-    if not username:
-        return {"logged_in": False, "username": None}
-    return {"logged_in": True, "username": username}
+def get_current_user(request: Request, db: Session = Depends(get_db)):
+    user_id = request.session.get("user_id")
+
+    if not user_id:
+        return {"logged_in": False}
+
+    user_data = get_user(user_id, db)
+    return {"logged_in": True, "user": user_data}
 
 
 # Logout

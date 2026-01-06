@@ -13,18 +13,30 @@ interval_map = {
 
 @router.get("/nifty-sma")
 def get_sma(date: str = Query(...), interval: str = Query(...), window: int = Query(14)):
-    seconds = interval_map.get(interval)
-    if seconds is None:
+    step = interval_map.get(interval)
+    if step is None:
         raise HTTPException(status_code=400, detail="Invalid interval")
 
     doc = collection.find_one({"date": date})
     if not doc:
         raise HTTPException(status_code=404, detail="Date not found")
     
-    sliced = doc["seconds_data"][::seconds]
+    data = sorted(doc["seconds_data"], key = lambda x: x["time"])
 
-    prices = [item['NIFTY'] for item in sliced]
-    times = [item['time'] for item in sliced]
+    prices = []
+    times = []
+
+    for i in range (0,len(data),step):
+        chunk = data[i:i+step]
+        if len(chunk)<step:
+            continue
+        try:
+            closing_price = float(chunk[-1]["NIFTY"])
+            closing_time = chunk[-1]["time"]
+        except(TypeError,ValueError,KeyError):
+            continue
+        prices.append(closing_price)
+        times.append(closing_time)
 
     if len(prices) < window:
         raise HTTPException(status_code=400, detail="Not enough data for SMA")

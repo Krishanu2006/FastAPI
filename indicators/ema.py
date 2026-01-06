@@ -22,17 +22,27 @@ def calculate_ema_numpy(prices, span):
 
 @router.get("/nifty-ema")
 def get_ema(date: str = Query(...), interval: str = Query(...), span: int = Query(14)):
-    seconds = interval_map.get(interval)
-    if seconds is None:
+    step = interval_map.get(interval)
+    if step is None:
         raise HTTPException(status_code=400, detail="Invalid interval")
 
     doc = collection.find_one({"date": date})
-    if not doc:
+    if not doc or "seconds_data" not in doc:
         raise HTTPException(status_code=404, detail="Date not found")
 
-    sampled_data = doc["seconds_data"][::seconds]
-    prices = [item["NIFTY"] for item in sampled_data]
-    times = [item["time"] for item in sampled_data]
+    data = doc["seconds_data"]
+    data = sorted(data,key=lambda x: x["time"])
+    sampled = data[::step]
+    prices = []
+    times = []
+
+    for item in sampled:
+        try:
+            price = float(item["NIFTY"])
+        except(ValueError,KeyError,TypeError):
+            continue
+        prices.append(price)
+        times.append(item["time"])
 
     if len(prices) < span:
         raise HTTPException(status_code=400, detail="Not enough data for SMA")
@@ -41,4 +51,4 @@ def get_ema(date: str = Query(...), interval: str = Query(...), span: int = Quer
     
     # print("Returning", len(ema), "SMA points")
     # return ema
-    return [{"time": times[i], "EMA": float(ema[i])} for i in range(len(ema))]
+    return [{"time": times[i], "EMA": float(ema[i])} for i in range(span-1,len(ema))]

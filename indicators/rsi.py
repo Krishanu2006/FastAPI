@@ -8,38 +8,56 @@ router = APIRouter()
 interval_map = {"1sec": 1, "30sec": 30, "1min": 60, "5min": 300}
 
 @router.get("/nifty-rsi")
-def get_rsi(date: str = Query(...), interval: str = Query(...), span: int = Query(14)):
+def get_rsi(
+    date: str = Query(...),
+    interval: str = Query(...),
+    span: int = Query(14)
+):
     seconds = interval_map.get(interval)
     if not seconds:
         raise HTTPException(status_code=400, detail="Invalid interval")
 
     doc = collection.find_one({"date": date})
-    if not doc or 'seconds_data' not in doc:
-        raise HTTPException(status_code=404, detail="Invalid date or no seconds_data found.")
+    if not doc or "seconds_data" not in doc:
+        raise HTTPException(status_code=404, detail="Invalid date or no data found")
 
-    try:
-        raw = doc["seconds_data"]
-        # downsample by interval
-        data = raw[::seconds]
+    raw = doc["seconds_data"]
+    data = raw[::seconds]
 
-        times = [item['time'] for item in data]
-        prices = pd.Series([item['NIFTY'] for item in data])
+    times = [item["time"] for item in data]
+    prices = pd.Series([item["NIFTY"] for item in data])
 
-        delta = prices.diff()
-        gain = delta.where(delta > 0, 0.0)
-        loss = -delta.where(delta < 0, 0.0)
+    if len(prices) <= span:
+        raise HTTPException(
+            status_code=400,
+            detail="Not enough data to calculate RSI"
+        )
 
-        avg_gain = gain.ewm(alpha=1/span, min_periods=span, adjust=False).mean()
-        avg_loss = loss.ewm(alpha=1/span, min_periods=span, adjust=False).mean()
+    delta = prices.diff()
+    gain = delta.where(delta > 0, 0.0)
+    loss = -delta.where(delta < 0, 0.0)
 
-        rs = avg_gain / avg_loss
-        rsi = 100 - (100 / (1 + rs))
+    avg_gain = [None] * len(gain)
+    avg_loss = [None] * len(loss)
 
-        rsi_data = [
-            {"time": times[i], "RSI": round(rsi.iloc[i], 2)}
-            for i in range(len(rsi)) if not pd.isna(rsi.iloc[i])
-        ]
+    avg_gain[span] = gain.iloc[1:span+1].mean()
+    avg_loss[span] = loss.iloc[1:span+1].mean()
 
-        return rsi_data
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    for i in range(span + 1, len(gain)):
+        avg_gain[i] = (avg_gain[i - 1] * (span - 1) + gain.iloc[i]) / span
+        avg_loss[i] = (avg_loss[i - 1] * (span - 1) + loss.iloc[i]) / span
+
+    rsi_data = []
+    for i in range(span, len(prices)):
+        if avg_loss[i] == 0:
+            rsi = 100
+        else:
+            rs = avg_gain[i] / avg_loss[i]
+            rsi = 100 - (100 / (1 + rs))
+
+        rsi_data.append({
+            "time": times[i],
+            "RSI": round(rsi, 2)
+        })
+
+    return rsi_data

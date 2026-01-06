@@ -1,65 +1,74 @@
 from fastapi import APIRouter, Query, HTTPException
-from pymongo import MongoClient
-import pandas as pd
 import numpy as np
+from db import collection
+from collections import defaultdict
+from datetime import datetime
 
 router = APIRouter()
 
-client = MongoClient("mongodb://localhost:27017")
-db = client["Nifty"]
-collection = db["NIFTY"]
-
-# Interval map from string to seconds
 interval_map = {
     "1sec": 1,
     "30sec": 30,
     "1min": 60,
     "5min": 300
 }
+def floor_time(t: str, interval: str):
+    dt = datetime.strptime(t, "%H:%M:%S")
+    if interval == "1sec":
+        return dt.replace(microsecond=0)
+    if interval == "30sec":
+        sec = (dt.second // 30) * 30
+        return dt.replace(second=sec, microsecond=0)
+    if interval == "1min":
+        return dt.replace(second=0, microsecond=0)
+    if interval == "5min":
+        min5 = (dt.minute // 5) * 5
+        return dt.replace(minute=min5, second=0, microsecond=0)
+    return dt
+def build_candles(data, interval):
+    buckets = defaultdict(list)
+    for row in data:
+        bucket_time = floor_time(row["time"], interval)
+        buckets[bucket_time].append(row)
 
+    times = []
+    closes = []
+
+    for t in sorted(buckets):
+        last = buckets[t][-1]
+        try:
+            closes.append(float(last["NIFTY"]))
+            times.append(t.strftime("%H:%M:%S"))
+        except (TypeError, ValueError, KeyError):
+            continue
+
+    return times, np.array(closes)
 @router.get("/nifty-bb")
-def get_bollinger_bands(date: str = Query(...), interval: str = Query(...)):
-    # Validate interval
-    if interval not in interval_map:
+def get_bb(date: str = Query(...), interval: str = Query(...), window: int = Query(20), multiplier: float = Query(2.0)):
+    step = interval_map.get(interval)
+    if step is None:
         raise HTTPException(status_code=400, detail="Invalid interval")
 
-    actual_interval = interval_map[interval]
-    
-    # Fetch document for the date
     doc = collection.find_one({"date": date})
-    if not doc or 'seconds_data' not in doc:
-        raise HTTPException(status_code=404, detail="Data not found for given date")
-    
-    # Prepare DataFrame
-    data = pd.DataFrame(doc["seconds_data"])
-    df = data[["time", "NIFTY"]].copy()
-    df["NIFTY"] = pd.to_numeric(df["NIFTY"], errors="coerce")
-    df.dropna(inplace=True)
+    if not doc or "seconds_data" not in doc:
+        raise HTTPException(status_code=404, detail="Date not found or no seconds_data")
 
-    # Resample data into OHLC style if needed (optional)
-    df = df.iloc[:len(df) - (len(df) % actual_interval)]
-    df = df.groupby(df.index // actual_interval).agg({
-        "time": "first",
-        "NIFTY": "mean"
-    }).reset_index(drop=True)
+    data = sorted(doc["seconds_data"], key=lambda x: x["time"])
+    times, closes = build_candles(data, interval)
 
-    df["MA"] = df["NIFTY"].rolling(window=20).mean()
-    df["STD"] = df["NIFTY"].rolling(window=20).std()
-    df["Upper"] = df["MA"] + (2 * df["STD"])
-    df["Lower"] = df["MA"] - (2 * df["STD"])
+    if len(closes) < window:
+        raise HTTPException(status_code=400, detail="Not enough data for BB")
 
-    # Drop NaN rows (first 20 rows will be NaN)
-    df.dropna(inplace=True)
-
-    # Return Bollinger Band lines as list of {time, upper, lower, ma}
-    result = [
-        {
-            "time": row["time"],
-            "upper": row["Upper"],
-            "lower": row["Lower"],
-            "ma": row["MA"]
-        }
-        for _, row in df.iterrows()
-    ]
+    result = []
+    for i in range(window - 1, len(closes)):
+        slice_ = closes[i - window + 1:i + 1]
+        mean = slice_.mean()
+        std = slice_.std(ddof=0)
+        result.append({
+            "time": times[i],
+            "sma": round(mean, 2),
+            "upper": round(mean + multiplier * std, 2),
+            "lower": round(mean - multiplier * std, 2)
+        })
 
     return result
