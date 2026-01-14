@@ -37,7 +37,7 @@ class OptionLeg(BaseModel):
 class StrategyRequest(BaseModel):
     date: str
     legs: List[OptionLeg]
-    
+    slider_days: int
 LOT_SIZE = 65
 
 # def calculate_premium(entry_spot: float, leg: OptionLeg) -> float:
@@ -114,7 +114,8 @@ def get_strategy_payoff(req: StrategyRequest):
     legs_with_premium = []
 
     for leg in req.legs:
-        T = max(leg.expiry_days / 365, 0.0001)
+        remaining_days = max(leg.expiry_days - req.slider_days,0)
+        T = max(remaining_days / 365, 0.0001)
 
         bs_price = black_scholes(
             entry_spot,
