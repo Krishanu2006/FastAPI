@@ -89,33 +89,31 @@ def get_nifty_date_price(date: str):
         "spot_price": prices[-1]
     }
 
-@router.post("/strategy-payoff")
-def get_strategy_payoff(req: StrategyRequest):
+@router.post("/strategy-expiry-payoff")
+def strategy_expiry_payoff(req: StrategyRequest):
 
     doc = nifty_collection.find_one({"date": req.date})
     if not doc:
         return {"error": "Date not found"}
 
-    seconds = doc.get("seconds_data", [])
-    prices = [x["NIFTY"] for x in seconds if x.get("NIFTY")]
-
+    prices = [x["NIFTY"] for x in doc.get("seconds_data", []) if x.get("NIFTY")]
     if not prices:
-        return {"error": "No NIFTY price data"}
+        return {"error": "No NIFTY data"}
 
     entry_spot = prices[-1]
 
     formatted_date = format_date(req.date)
     indiavix_data = indiavix_collection.find_one({"Date ": formatted_date})
     if not indiavix_data:
-        return {"error": "No India VIX data available"}
+        return {"error": "No VIX data"}
 
     sigma = max(indiavix_data["Close "] / 100, 0.0001)
     r = 0.066
-    legs_with_premium = []
 
+    # ---- ENTRY PREMIUM (same as before) ----
+    legs = []
     for leg in req.legs:
-        remaining_days = max(leg.expiry_days - req.slider_days,0)
-        T = max(remaining_days / 365, 0.0001)
+        T = max(leg.expiry_days / 365, 0.0001)
 
         bs_price = black_scholes(
             entry_spot,
@@ -127,100 +125,120 @@ def get_strategy_payoff(req: StrategyRequest):
         )
 
         premium = bs_price * leg.lot * LOT_SIZE
+        legs.append({**leg.dict(), "premium": premium})
 
-        legs_with_premium.append({
-            **leg.dict(),
-            "premium": premium
-        })
-    T_sigma = 20 / 365
-    one_sigma = entry_spot * sigma * (T_sigma ** 0.5)
-    two_sigma = 2 * one_sigma
-
-    sigma_levels = {
-        "plus_1": round(entry_spot + one_sigma, 2),
-        "minus_1": round(entry_spot - one_sigma, 2),
-        "plus_2": round(entry_spot + two_sigma, 2),
-        "minus_2": round(entry_spot - two_sigma, 2),
-    }
     atm = int(entry_spot // 100) * 100
-    start = atm - 3000
-    end = atm + 3000
-    step = 25
+    spot_range = range(atm - 3000, atm + 3000 + 25, 25)
 
-    final_expiry_days = max(leg["expiry_days"] for leg in legs_with_premium)
+    payoff = []
 
-    spot_prices = []
-    payoff = []      # payoff at FINAL expiry
-    bs_payoff = []   # MTM today (spot shock)
+    for S in spot_range:
+        total_pnl = 0.0
 
-    for S in range(start, end + step, step):
-
-        total_expiry_pnl = 0.0
-        total_bs_pnl = 0.0
-
-        for leg in legs_with_premium:
-
+        for leg in legs:
             qty = leg["lot"] * LOT_SIZE
             K = leg["strike"]
-            premium = leg["premium"]
-            remaining_days = final_expiry_days - leg["expiry_days"]
-            remaining_T = max(remaining_days / 365, 0)
 
-            if remaining_T == 0:
+            if leg["option_type"] == OptionType.CE:
+                value = max(0, S - K) * qty
+            else:
+                value = max(0, K - S) * qty
+
+            pnl = value - leg["premium"]
+            if leg["side"] == Side.Sell:
+                pnl = -pnl
+
+            total_pnl += pnl
+
+        payoff.append(round(total_pnl, 2))
+
+    return {
+        "spot_prices": list(spot_range),
+        "payoff": payoff,  
+        "breakevens": breakevens(
+            [{"spot": s, "pnl": p} for s, p in zip(spot_range, payoff)]
+        ),
+        "max_profit": max(payoff),
+        "max_loss": min(payoff),
+    }
+@router.post("/strategy-mtm-payoff")
+def strategy_mtm_payoff(req: StrategyRequest):
+
+    doc = nifty_collection.find_one({"date": req.date})
+    if not doc:
+        return {"error": "Date not found"}
+
+    prices = [x["NIFTY"] for x in doc.get("seconds_data", []) if x.get("NIFTY")]
+    if not prices:
+        return {"error": "No NIFTY data"}
+
+    entry_spot = prices[-1]
+
+    formatted_date = format_date(req.date)
+    indiavix_data = indiavix_collection.find_one({"Date ": formatted_date})
+    if not indiavix_data:
+        return {"error": "No VIX data"}
+
+    sigma = max(indiavix_data["Close "] / 100, 0.0001)
+    r = 0.066
+
+    # ---- ENTRY PREMIUM (same as before) ----
+    legs = []
+    for leg in req.legs:
+        T_entry = max(leg.expiry_days / 365, 0.0001)
+
+        bs_price = black_scholes(
+            entry_spot,
+            leg.strike,
+            T_entry,
+            r,
+            sigma,
+            "call" if leg.option_type == OptionType.CE else "put"
+        )
+
+        premium = bs_price * leg.lot * LOT_SIZE
+        legs.append({**leg.dict(), "premium": premium})
+
+    atm = int(entry_spot // 100) * 100
+    spot_range = range(atm - 3000, atm + 3000 + 25, 25)
+
+    mtm_payoff = []
+
+    for S in spot_range:
+        total_pnl = 0.0
+
+        for leg in legs:
+            qty = leg["lot"] * LOT_SIZE
+            K = leg["strike"]
+
+            remaining_days = leg["expiry_days"] - req.slider_days
+
+            if remaining_days <= 0:
                 if leg["option_type"] == OptionType.CE:
                     value = max(0, S - K) * qty
                 else:
                     value = max(0, K - S) * qty
             else:
-                bs_price_future = black_scholes(
+                T = remaining_days / 365
+                bs_price = black_scholes(
                     S,
                     K,
-                    remaining_T,
+                    T,
                     r,
                     sigma,
                     "call" if leg["option_type"] == OptionType.CE else "put"
                 )
-                value = bs_price_future * qty
+                value = bs_price * qty
 
-            leg_expiry_pnl = value - premium
-
+            pnl = value - leg["premium"]
             if leg["side"] == Side.Sell:
-                leg_expiry_pnl = -leg_expiry_pnl
+                pnl = -pnl
 
-            total_expiry_pnl += leg_expiry_pnl
-            T_today = max(leg["expiry_days"] / 365, 0.0001)
+            total_pnl += pnl
 
-            bs_price_today = black_scholes(
-                S,
-                K,
-                T_today,
-                r,
-                sigma,
-                "call" if leg["option_type"] == OptionType.CE else "put"
-            )
-
-            mtm_value = bs_price_today * qty
-            leg_bs_pnl = mtm_value - premium
-
-            if leg["side"] == Side.Sell:
-                leg_bs_pnl = -leg_bs_pnl
-
-            total_bs_pnl += leg_bs_pnl
-
-        spot_prices.append(S)
-        payoff.append(round(total_expiry_pnl, 2))
-        bs_payoff.append(round(total_bs_pnl, 2))
+        mtm_payoff.append(round(total_pnl, 2))
 
     return {
-        "spot": round(entry_spot, 2),
-        "legs": legs_with_premium,
-        "spot_prices": spot_prices,
-        "payoff": payoff,         # Final expiry payoff
-        "bs_payoff": bs_payoff,   # MTM today curve
-        "sigma": sigma_levels,
-        "breakevens": breakevens(
-            [{"spot": s, "pnl": p} for s, p in zip(spot_prices, payoff)]
-        ),
-        "max_profit": max(payoff),
-        "max_loss": min(payoff),
+        "spot_prices": list(spot_range),
+        "mtm_payoff": mtm_payoff 
     }
