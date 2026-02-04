@@ -125,8 +125,17 @@ def strategy_expiry_payoff(req: StrategyRequest):
         )
 
         premium = bs_price * leg.lot * LOT_SIZE
-        legs.append({**leg.dict(), "premium": premium})
-
+        legs.append({**leg.dict(), 
+        "bs_price": bs_price,
+        "premium": premium})
+    
+    net_price = 0
+    gross_premium = 0
+    for leg in legs:
+        direction = 1 if leg["side"] == Side.Buy else -1
+        net_price+=direction*leg["bs_price"]
+        gross_premium += leg["premium"]
+    net_premium = net_price*LOT_SIZE
     atm = int(entry_spot // 100) * 100
     spot_range = range(atm - 3000, atm + 3000 + 25, 25)
 
@@ -160,6 +169,11 @@ def strategy_expiry_payoff(req: StrategyRequest):
         ),
         "max_profit": max(payoff),
         "max_loss": min(payoff),
+        "price": round(abs(net_price), 2),
+        "price_type": "Pay" if net_price > 0 else "Receive",
+        "premium": round(abs(net_premium)),
+        "premium_type": "Pay" if net_premium > 0 else "Receive",
+        "gross_premium": round(gross_premium, 2)
     }
 @router.post("/strategy-mtm-payoff")
 def strategy_mtm_payoff(req: StrategyRequest):
@@ -230,10 +244,8 @@ def strategy_mtm_payoff(req: StrategyRequest):
                 )
                 value = bs_price * qty
 
-            pnl = value - leg["premium"]
-            if leg["side"] == Side.Sell:
-                pnl = -pnl
-
+            direction = 1 if leg["side"] == Side.Buy else -1
+            pnl = direction * (value - leg["premium"])
             total_pnl += pnl
 
         mtm_payoff.append(round(total_pnl, 2))
