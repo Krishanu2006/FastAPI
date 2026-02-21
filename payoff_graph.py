@@ -139,36 +139,41 @@ def strategy_expiry_payoff(req: StrategyRequest):
     atm = int(entry_spot // 100) * 100
     spot_range = range(atm - 3000, atm + 3000 + 25, 25)
 
-    payoff = []
+    payoff_2d = []
+    combined_pnl = [0] * len(spot_range)
 
-    for S in spot_range:
-        total_pnl = 0.0
+    for leg in legs:
 
-        for leg in legs:
+        leg_pnl = []
+
+        for i, S in enumerate(spot_range):
+
             qty = leg["lot"] * LOT_SIZE
             K = leg["strike"]
 
-            if leg["option_type"] == OptionType.CE:
+            if leg["option_type"] == "CE":
                 value = max(0, S - K) * qty
             else:
                 value = max(0, K - S) * qty
 
             pnl = value - leg["premium"]
-            if leg["side"] == Side.Sell:
+
+            if leg["side"] == "Sell":
                 pnl = -pnl
 
-            total_pnl += pnl
+            leg_pnl.append(pnl)
+            combined_pnl[i] += pnl
 
-        payoff.append(round(total_pnl, 2))
+        payoff_2d.append(leg_pnl)
 
     return {
         "spot_prices": list(spot_range),
-        "payoff": payoff,  
+        "payoff": combined_pnl,  
         "breakevens": breakevens(
-            [{"spot": s, "pnl": p} for s, p in zip(spot_range, payoff)]
+            [{"spot": s, "pnl": p} for s, p in zip(spot_range, combined_pnl)]
         ),
-        "max_profit": max(payoff),
-        "max_loss": min(payoff),
+        "max_profit": max(payoff_2d),
+        "max_loss": min(payoff_2d),
         "price": round(abs(net_price), 2),
         "price_type": "Pay" if net_price > 0 else "Receive",
         "premium": round(abs(net_premium)),
@@ -216,15 +221,13 @@ def strategy_mtm_payoff(req: StrategyRequest):
     atm = int(entry_spot // 100) * 100
     spot_range = range(atm - 3000, atm + 3000 + 25, 25)
 
-    mtm_payoff = []
+    combined_mtm = [0] * len(spot_range)
 
-    for S in spot_range:
-        total_pnl = 0.0
+    for leg in legs:
+        for i, S in enumerate(spot_range):
 
-        for leg in legs:
             qty = leg["lot"] * LOT_SIZE
             K = leg["strike"]
-
             remaining_days = leg["expiry_days"] - req.slider_days
 
             if remaining_days <= 0:
@@ -246,11 +249,10 @@ def strategy_mtm_payoff(req: StrategyRequest):
 
             direction = 1 if leg["side"] == Side.Buy else -1
             pnl = direction * (value - leg["premium"])
-            total_pnl += pnl
 
-        mtm_payoff.append(round(total_pnl, 2))
+            combined_mtm[i] += pnl
 
     return {
         "spot_prices": list(spot_range),
-        "mtm_payoff": mtm_payoff 
+        "mtm_payoff": combined_mtm
     }
